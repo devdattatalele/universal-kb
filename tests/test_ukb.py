@@ -180,10 +180,10 @@ class Copies(Store):
 
     def test_a_star_in_a_root_path_gives_one_origin_per_folder(self):
         """Without it every project folder needs its own block in ukb.toml, and a new project goes unread."""
-        for project in ("alpha", "beta"):
+        for project in ("alpha", "beta", "-tmp-scratch"):  # Claude Code names a folder outside home with a leading dash
             self.note("n", f"the lock rule in {project}", folder=self.base / "projects" / project / "memory")
         self.roots('[[root]]\npath = "{base}/projects/*/memory"\n')
-        self.assertEqual(sorted(h.root for h in search.search("lock rule")), ["alpha", "beta"])
+        self.assertEqual(sorted(h.root for h in search.search("lock rule")), ["alpha", "beta", "tmp-scratch"])
         for bad in ('name = "own"\npath = "{notes}"', 'name = "../up"\npath = "{notes}"', 'name = "nowhere"',
                     'name = "x"\npath = "{notes}"\n[[root]]\nname = "x"\npath = "{base}"'):
             self.roots("[[root]]\n" + bad + "\n")

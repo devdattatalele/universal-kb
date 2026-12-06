@@ -28,7 +28,8 @@ M = [  # (file, [(old, new)], the test that must fail)
     ("index.py", [("{rec['description'] or rec['title']} {rec['tags']}", "{rec['description'] or rec['title']}")], "test_a_header_in_another_tool_s_words_is_understood"),
     # which folders are copied from
     ("store.py", [("if n == OWN or not ORIGIN.fullmatch(n))", "if False)")], "test_a_star_in_a_root_path_gives_one_origin_per_folder"),
-    ("store.py", [('part.removeprefix(slug).removeprefix("Documents-")', '"same"')], "test_a_star_in_a_root_path_gives_one_origin_per_folder"),
+    ("store.py", [('part.removeprefix(slug).removeprefix("Documents-").lstrip("-")', '"same"')], "test_a_star_in_a_root_path_gives_one_origin_per_folder"),
+    ("store.py", [('.removeprefix("Documents-").lstrip("-")', '.removeprefix("Documents-")')], "test_a_star_in_a_root_path_gives_one_origin_per_folder"),
     ("store.py", [("names.count(n) > 1", "names.count(n) > 99")], "test_a_star_in_a_root_path_gives_one_origin_per_folder"),
     ("store.py", [("            if not os.path.isabs(pattern):", "            if False:")], "test_a_relative_root_starts_at_the_home_folder"),
     ("store.py", [("    if not config.exists():", "    if True:")], "test_init_is_safe_to_run_twice"),

@@ -88,7 +88,8 @@ def roots():
             base = fixed if fixed.endswith(os.sep) else os.path.dirname(fixed)
             for folder in sorted(glob.glob(pattern)):
                 part = Path(folder).relative_to(base).parts[0]
-                out.append((part.removeprefix(slug).removeprefix("Documents-"), Path(folder),
+                # a project outside the home folder keeps its whole slug, which starts with a dash
+                out.append((part.removeprefix(slug).removeprefix("Documents-").lstrip("-"), Path(folder),
                             r.get("glob", "**/*.md"), defaults))
     names = [name for name, *_ in out]
     if bad := sorted(n for n in names if n == OWN or not ORIGIN.fullmatch(n)):

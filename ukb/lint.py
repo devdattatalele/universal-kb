@@ -54,11 +54,12 @@ def lint(out=print):
     report("HEADERS", found)
 
     curated = "status = 'live' AND type NOT IN ('source', 'index')"
-    for title, field in (("NO DESCRIPTION", "description"), ("NO SOURCE", "source")):
+    for title, field, some in (("NO DESCRIPTION", "description", ""),
+                               ("NO SOURCE, WHERE OTHERS HAVE ONE", "source", " AND sum(source = '') < count(*)")):
         found = []
         for root, missing, total, names in rows(
                 f"""SELECT root, sum({field} = ''), count(*), group_concat(CASE WHEN {field} = '' THEN stem END, ', ')
-                    FROM doc WHERE {curated} GROUP BY root HAVING sum({field} = '') > 0"""):
+                    FROM doc WHERE {curated} GROUP BY root HAVING sum({field} = '') > 0{some}"""):
             found.append(f"{root}: {missing} of {total}" + (f" ({names})" if missing <= 8 else ""))
         report(f"NOTE, CURATED RECORDS WITH {title} (origins)", found, counted=False)
 

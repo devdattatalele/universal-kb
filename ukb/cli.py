@@ -40,12 +40,13 @@ def links(db, name):
     for doc, root, record, type, date, path in records:
         print(f"[{root}] {record}  ({type}, {date})  {path}")
         for target, status, text in db.execute(
-                """SELECT link.target, d.status, d.description FROM link LEFT JOIN doc d ON d.id = link.dst
-                   WHERE link.src = ? ORDER BY 1""", (doc,)):
+                """SELECT link.target, d.status, CASE WHEN d.description = '' THEN d.title ELSE d.description END
+                   FROM link LEFT JOIN doc d ON d.id = link.dst WHERE link.src = ? ORDER BY 1""", (doc,)):
             note = "(no such record)" if status is None else text[:100] if status == "live" else f"({status}; a copy is kept)"
             print(f"  links to     {target}: {note}")
         for source, text in db.execute(
-                "SELECT d.name, d.description FROM link JOIN doc d ON d.id = link.src WHERE link.dst = ? ORDER BY 1", (doc,)):
+                """SELECT d.name, CASE WHEN d.description = '' THEN d.title ELSE d.description END
+                   FROM link JOIN doc d ON d.id = link.src WHERE link.dst = ? ORDER BY 1""", (doc,)):
             print(f"  linked from  {source}: {text[:100]}")
 
 

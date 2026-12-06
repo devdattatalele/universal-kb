@@ -33,8 +33,9 @@ def write():
             entries.sort(reverse=True)
         lines = [line for _, line in entries]
         file = folder / (re.sub(r"[^\w.-]+", "-", f"{root}-{tier}") + ".md")
-        file.write_text(f"# {root}: {tier} ({len(lines)} records)\n\n{NOTE}\n\n" + "\n".join(lines) + "\n")
-        listing.append(f"- [{root}, {tier}: {len(lines)} records](<{file}>)")
+        count = f"{len(lines)} record{'s' * (len(lines) != 1)}"
+        file.write_text(f"# {root}: {tier} ({count})\n\n{NOTE}\n\n" + "\n".join(lines) + "\n")
+        listing.append(f"- [{root}, {tier}: {count}](<{file}>)")
         if tier == "profile":
             profile += lines
 

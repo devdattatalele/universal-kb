@@ -90,7 +90,7 @@ def build():
     for root, live, removed, older in per_root:
         extra = [f"{n} {what}" for n, what in ((removed, "removed at the source"), (older, "older or retired")) if n]
         report.append(f"  {root}: {live} live" + (f" ({', '.join(extra)})" if extra else ""))
-    if resent_before > resent_after:
+    if resent_before // 1024 > resent_after // 1024:
         report.append(f"  raw sources: {resent_before // 1024} KB of text, {resent_after // 1024} KB "
                       "after dropping lines a live transcriber resent")
     return "\n".join(report)
