@@ -1,0 +1,6 @@
+[
+  {"id": "Q1", "where": "my notes", "kind": "same words", "q": "Which port does the dashboard run on?", "gold": ["notes/project_dashboard"], "ans": "3001"},
+  {"id": "Q2", "where": "my notes", "kind": "reworded", "q": "Why did we stop sending long emails to founders?", "gold": ["notes/feedback_email_length"], "ans": "180 words"},
+  {"id": "Q3", "where": "call logs", "kind": "same words", "q": "Which call asked about database locking?", "gold": ["calls/2026-01-15 10-30/transcript"], "ans": "locking", "filter": {"type": "source"}},
+  {"id": "A1", "q": "What temperature should sourdough bread be baked at?", "gold": []}
+]
