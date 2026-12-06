@@ -33,17 +33,7 @@ There are three layers.
 
 **The index and the map** are derived. `ukb.sqlite` is a full text index built from the store, and `INDEX.md` is a short table of contents that an agent can load at the start of a session. Both can be deleted, and both are rebuilt in well under a second.
 
-```
- where your agents write            what ukb owns                          what an agent asks
- (never changed)
-
- ~/.claude/projects/*/memory ─┐
- ~/wiki                       ├─ sync ─▶  store/<origin>/...    current copies ─┐
- ~/project/AGENTS.md          │           history/<origin>/...  older copies   ─┼─▶  search, history, lint
- ~/logs                      ─┘                                                 │
-                                          ukb.sqlite   the index, rebuilt at will ┘
-                                          INDEX.md     the map an agent loads first
-```
+![How ukb is built: files are copied one way from the folders agents write in, into a store with a history; an index and a map are built from the store, and an agent searches the index and loads the map](docs/architecture.svg)
 
 A record is one file. Records fall into six tiers, by a `type` word in their header:
 
