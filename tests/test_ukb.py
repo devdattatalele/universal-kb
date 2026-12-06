@@ -1,4 +1,6 @@
 """Each test names the mistake it would catch. Run: python3 -m unittest discover -s tests"""
+import contextlib
+import io
 import os
 import sys
 import tempfile
@@ -6,7 +8,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from ukb import index, lint, search, store, sync, tree  # noqa: E402
+from ukb import cli, index, lint, search, store, sync, tree  # noqa: E402
 
 
 def numbered(text):
@@ -291,6 +293,20 @@ class Recall(Store):
         got = index.connect().execute(
             "SELECT link.target, d.name FROM link LEFT JOIN doc d ON d.id = link.dst ORDER BY 1").fetchall()
         self.assertEqual(got, [("b-note", "b_note"), ("missing", None)])
+
+    def test_an_agent_with_no_file_access_can_read_the_text_and_the_versions(self):
+        """With only a path and a snippet, an agent that cannot open files finds a memory and cannot read it."""
+        self.note("lock", "## Rule\nTake the mkdir lock.\nRelease only a lock you made.", at=1)
+        sync.sync()
+        self.note("lock", "## Rule\nTake the mkdir lock.\nRelease only a lock you made.\nNever the auto mode.", at=2)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            cli.main(["search", "mkdir lock", "--full"])
+            cli.main(["history", "lock"])
+        text = out.getvalue()
+        self.assertIn("Release only a lock you made.\nNever the auto mode.", text)
+        self.assertEqual([line.split()[2] for line in text.split("\n") if line.startswith("[notes] lock")],
+                         ["live", "superseded"])
 
 
 class Write(Store):

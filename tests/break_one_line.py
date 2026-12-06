@@ -75,6 +75,7 @@ M = [  # (file, [(old, new)], the test that must fail)
     ("lint.py", [("WHERE s.status = 'live' AND (link.dst IS NULL OR d.status != 'live')", "WHERE s.status = 'live' AND link.dst IS NULL")], "test_lint_counts_what_is_broken"),
     ("lint.py", [("problems += len(found) if counted else 0", "problems += 0")], "test_lint_counts_what_is_broken"),
     ("lint.py", [("AND type NOT IN ({marks})", "AND 0")], "test_lint_counts_what_is_broken"),
+    ("cli.py", [('print(hit.body + "\\n" if full else', 'print(hit.body + "\\n" if False else')], "test_an_agent_with_no_file_access_can_read_the_text_and_the_versions"),
 ]
 bad = 0
 for file, swaps, test in M:
