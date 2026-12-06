@@ -103,14 +103,14 @@ class Copies(Store):
 
     def test_a_changed_note_keeps_its_old_version_out_of_search(self):
         """Overwriting the copy loses what the note said before; searching old versions returns stale text beside the fix."""
-        self.note("commits", "Use 8 to 12 commits.", at=1)
+        self.note("port", "The dashboard runs on port 3000.", at=1)
         sync.sync()
-        self.note("commits", "Use 6 to 8 commits.", at=2)
+        self.note("port", "The dashboard runs on port 3001.", at=2)
         self.assertEqual(sync.sync(), {"notes": (0, 1, 0)})
-        self.assertEqual(self.kept("commits"), ["Use 8 to 12 commits."])
-        hits = search.search("commits", retired=True)
-        self.assertEqual([(h.status, h.body.strip()) for h in hits], [("live", "Use 6 to 8 commits.")])
-        rows = index.connect().execute("SELECT status FROM doc WHERE name = 'commits' ORDER BY 1").fetchall()
+        self.assertEqual(self.kept("port"), ["The dashboard runs on port 3000."])
+        hits = search.search("dashboard", retired=True)
+        self.assertEqual([(h.status, h.body.strip()) for h in hits], [("live", "The dashboard runs on port 3001.")])
+        rows = index.connect().execute("SELECT status FROM doc WHERE name = 'port' ORDER BY 1").fetchall()
         self.assertEqual(rows, [("live",), ("superseded",)])
 
     def test_one_version_is_kept_per_day(self):
@@ -198,13 +198,13 @@ class Copies(Store):
 class Recall(Store):
     def test_search_returns_the_original_text_and_its_line(self):
         """A result that is a rewrite, or that points at the wrong line, cannot be checked against the file."""
-        source = self.note("lock", "intro\n\n## Rule\nTake the mkdir lock before any regress run.")
-        hit = search.search("regress lock")[0]
-        self.assertIn("Take the mkdir lock before any regress run.", hit.body)
+        source = self.note("backup", "intro\n\n## Rule\nTake a backup before any schema change.")
+        hit = search.search("schema backup")[0]
+        self.assertIn("Take a backup before any schema change.", hit.body)
         self.assertEqual(Path(hit.path).read_bytes(), source.read_bytes())
         self.assertIn(store.HOME / "store", Path(hit.path).parents)  # the hit is the copy, which one permission covers
         self.assertEqual(Path(hit.path).read_text().split("\n")[hit.line - 1], "## Rule")
-        self.assertEqual((hit.root, hit.name, hit.type, hit.heading), ("notes", "lock", "reference", "Rule"))
+        self.assertEqual((hit.root, hit.name, hit.type, hit.heading), ("notes", "backup", "reference", "Rule"))
 
     def test_a_file_with_no_header_is_known_by_its_first_heading(self):
         """Without a header a file would be listed by its file name alone, and its title words would find nothing."""
@@ -222,22 +222,22 @@ class Recall(Store):
 
     def test_a_retired_record_leaves_search(self):
         """If a replaced fact still comes back beside its fix, the reader cannot tell which one is true."""
-        self.note("commits-old", "Use 8 to 12 commits per pull request.", extra="status: superseded\nsuperseded_by: commits\n")
-        self.note("commits", "Use 6 to 8 commits per pull request.")
-        self.note("commits", "Use one commit per pull request.", folder=self.base / "old")
+        self.note("port-old", "The dashboard runs on port 3000 in staging.", extra="status: superseded\nsuperseded_by: port\n")
+        self.note("port", "The dashboard runs on port 3001 in staging.")
+        self.note("port", "The dashboard runs on port 8080 in staging.", folder=self.base / "old")
         self.roots('[[root]]\nname = "notes"\npath = "{notes}"\n'
                    '[[root]]\nname = "old"\npath = "{base}/old"\nstatus = "superseded"\n')
-        self.assertEqual([(h.root, h.name) for h in search.search("commits per pull request")], [("notes", "commits")])
-        everything = {(h.root, h.name, h.status) for h in search.search("commits per pull request", retired=True)}
-        self.assertEqual(everything, {("notes", "commits", "live"), ("notes", "commits-old", "superseded"),
-                                      ("old", "commits", "superseded")})
+        self.assertEqual([(h.root, h.name) for h in search.search("dashboard port staging")], [("notes", "port")])
+        everything = {(h.root, h.name, h.status) for h in search.search("dashboard port staging", retired=True)}
+        self.assertEqual(everything, {("notes", "port", "live"), ("notes", "port-old", "superseded"),
+                                      ("old", "port", "superseded")})
 
     def test_a_weak_match_is_said(self):
         """A search that always returns its best gives no sign when nothing in the store answers the question."""
-        self.note("lock", "Take the mkdir lock before any regress run.")
-        gone, per_hit = search.strength("regress lock", search.search("regress lock"))
+        self.note("backup", "Take a backup before any schema change.")
+        gone, per_hit = search.strength("schema backup", search.search("schema backup"))
         self.assertEqual((gone, search.weak(per_hit)), ([], False))
-        q = "What temperature should sourdough bread be baked before a regress?"
+        q = "What temperature should sourdough bread be baked before a backup?"
         hits = search.search(q)
         gone, per_hit = search.strength(q, hits)
         self.assertEqual(len(hits), 1)  # two words match, so a section still comes back
@@ -247,9 +247,9 @@ class Recall(Store):
 
     def test_one_missing_word_is_not_a_weak_match_in_a_small_store(self):
         """Weighing words by rarity alone lets one word that is in no file outweigh four that match, in a new store."""
-        self.note("commits", "Use 6 to 8 commits for a pull request.", desc="how many commits a pull request gets")
-        self.note("squash", "Never squash many commits of a pull request into one.", desc="when to squash")
-        q = "How many commits per pull request?"
+        self.note("retries", "Allow 3 retries for a failed upload.", desc="how many retries a failed upload gets")
+        self.note("counting", "Never count many retries of a failed upload as one.", desc="when to count")
+        q = "How many retries per failed upload?"
         gone, per_hit = search.strength(q, search.search(q))
         self.assertEqual((gone, per_hit[0][:2], search.weak(per_hit)), (["per"], (4, 5), False))
 
@@ -277,11 +277,11 @@ class Recall(Store):
 
     def test_a_raw_source_is_cleaned_in_the_index_and_never_in_a_file(self):
         """Cleaning the file itself would change a record that must stay word for word."""
-        log = "[0:01] me: The lock.\n[0:02] me: The lock. It is a mkdir lock.\n"
+        log = "[0:01] me: The plan.\n[0:02] me: The plan. It is a weekly plan.\n"
         (self.notes / "call.md").write_text(log)
         self.roots('[[root]]\nname = "notes"\npath = "{notes}"\ntype = "source"\n')
-        hit = search.search("mkdir lock")[0]
-        self.assertEqual((hit.body.strip(), hit.line), ("[0:02] me: The lock. It is a mkdir lock.", 2))
+        hit = search.search("weekly plan")[0]
+        self.assertEqual((hit.body.strip(), hit.line), ("[0:02] me: The plan. It is a weekly plan.", 2))
         self.assertEqual(((self.notes / "call.md").read_text(), Path(hit.path).read_text()), (log, log))
 
     def test_links_resolve_inside_one_origin(self):
@@ -296,27 +296,29 @@ class Recall(Store):
 
     def test_an_agent_with_no_file_access_can_read_the_text_and_the_versions(self):
         """With only a path and a snippet, an agent that cannot open files finds a memory and cannot read it."""
-        self.note("lock", "## Rule\nTake the mkdir lock.\nRelease only a lock you made.", at=1)
+        self.note("backup", "## Rule\nTake a backup first.\nKeep the last three backups.", at=1)
         sync.sync()
-        self.note("lock", "## Rule\nTake the mkdir lock.\nRelease only a lock you made.\nNever the auto mode.", at=2)
+        self.note("backup", "## Rule\nTake a backup first.\nKeep the last three backups.\nTest a restore each month.", at=2)
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            cli.main(["search", "mkdir lock", "--full"])
-            cli.main(["history", "lock"])
+            cli.main(["search", "backup first", "--full"])
+            cli.main(["history", "backup"])
         text = out.getvalue()
-        self.assertIn("Release only a lock you made.\nNever the auto mode.", text)
-        self.assertEqual([line.split()[2] for line in text.split("\n") if line.startswith("[notes] lock")],
+        self.assertIn("Keep the last three backups.\nTest a restore each month.", text)
+        self.assertEqual([line.split()[2] for line in text.split("\n") if line.startswith("[notes] backup")],
                          ["live", "superseded"])
 
 
 class Write(Store):
     def test_remember_never_overwrites_and_checks_the_header(self):
         """An agent that writes a second note under an old name would silently destroy the first."""
-        store.remember("feedback", "no-dashes", 'Never use a dash: "ever"', "the user, 2026-07-30", "No dashes in prose.")
-        hit = search.search("dashes prose")[0]
-        self.assertEqual((hit.root, hit.type, hit.name), ("own", "feedback", "no-dashes"))
-        self.assertEqual(store.front(Path(hit.path).read_text())[0]["description"], 'Never use a dash: "ever"')
-        for bad in (dict(name="no-dashes"), dict(type="rule"), dict(name="../escape"), dict(description="two\nlines"),
+        store.remember("feedback", "units", 'Always state the unit: "ms", never a bare number', "the user, 2026-01-15",
+                       "State the unit with every number.")
+        hit = search.search("unit number")[0]
+        self.assertEqual((hit.root, hit.type, hit.name), ("own", "feedback", "units"))
+        self.assertEqual(store.front(Path(hit.path).read_text())[0]["description"],
+                         'Always state the unit: "ms", never a bare number')
+        for bad in (dict(name="units"), dict(type="rule"), dict(name="../escape"), dict(description="two\nlines"),
                     dict(source=" "), dict(body=" "), dict(date="yesterday")):
             args = dict(type="project", name="other", description="d", source="s", body="b") | bad
             with self.assertRaises(ValueError, msg=bad):
@@ -325,19 +327,19 @@ class Write(Store):
 
     def test_retire_keeps_the_text_and_takes_the_record_out_of_search(self):
         """Deleting a replaced fact loses the history; leaving it live returns it beside its fix."""
-        store.remember("feedback", "commits-v1", "old rule", "the user", "Use 8 to 12 commits.")
-        store.remember("feedback", "commits-v2", "new rule", "the user", "Use 6 to 8 commits.")
-        path = store.retire("commits-v1", by="commits-v2")
+        store.remember("project", "port-v1", "old port", "the user", "The dashboard runs on port 3000.")
+        store.remember("project", "port-v2", "new port", "the user", "The dashboard runs on port 3001.")
+        path = store.retire("port-v1", by="port-v2")
         fm, _ = store.front(path.read_text())
-        self.assertEqual((fm["status"], fm["superseded_by"], fm["name"]), ("superseded", "commits-v2", "commits-v1"))
-        self.assertIn("Use 8 to 12 commits.", path.read_text())
-        self.assertEqual([h.name for h in search.search("commits")], ["commits-v2"])
-        store.retire("commits-v1")  # a second call replaces the field where it stands
+        self.assertEqual((fm["status"], fm["superseded_by"], fm["name"]), ("superseded", "port-v2", "port-v1"))
+        self.assertIn("The dashboard runs on port 3000.", path.read_text())
+        self.assertEqual([h.name for h in search.search("dashboard")], ["port-v2"])
+        store.retire("port-v1")  # a second call replaces the field where it stands
         self.assertEqual(path.read_text().count("status:"), 1)
         self.assertEqual(store.front(path.read_text())[0]["status"], "expired")
         self.note("copied", "A note an agent wrote in its own folder.")
         sync.sync()
-        (store.HOME / "store" / "own" / "feedback" / "bare.md").write_text("a file somebody dropped in, with no header\n")
+        (store.HOME / "store" / "own" / "project" / "bare.md").write_text("a file somebody dropped in, with no header\n")
         for name in ("not-here", "copied", "bare"):  # a copy is corrected where it came from, never here
             with self.assertRaises(ValueError, msg=name):
                 store.retire(name)
@@ -363,10 +365,10 @@ class Tree(Store):
 
     def test_profile_is_shown_in_full_while_it_fits(self):
         """The standing rules are the lines every session must see. Behind a link, they go unread."""
-        self.note("no-dashes", desc="never use a dash", type="feedback")
+        self.note("units", desc="always state the unit", type="feedback")
         self.note("fact", type="project")
         text = tree.write()[0].read_text()
-        self.assertIn("[no-dashes](", text)
+        self.assertIn("[units](", text)
         self.assertNotIn("[fact](", text)
 
 

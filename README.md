@@ -32,7 +32,7 @@ Nothing in the shared part holds a note, a name or a path of yours. To keep your
 
     python3 -m ukb init
     python3 -m ukb build
-    python3 -m ukb search "why are our pull requests slow to merge"
+    python3 -m ukb search "which port does the dashboard run on"
 
 It needs Python 3.11 or newer. `pip install -e .` gives the short command `ukb`.
 
