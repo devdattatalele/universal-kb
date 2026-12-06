@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from ukb import index, lint, search, store, tree  # noqa: E402
+from ukb import index, lint, search, store, sync, tree  # noqa: E402
 
 
 def numbered(text):
@@ -49,8 +49,12 @@ class Format(unittest.TestCase):
         self.assertEqual(search.match_expr("the of and"), "")
 
 
+DAY = 86_400
+START = 20_600 * DAY  # midnight UTC, so that `at=1.5` is noon of day one
+
+
 class Store(unittest.TestCase):
-    """A home folder and one outside root, made fresh for every test. Nothing of the real user is read."""
+    """A home folder and one outside folder to copy from, made fresh for every test. Nothing of the real user is read."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -66,20 +70,138 @@ class Store(unittest.TestCase):
     def roots(self, toml):
         (store.HOME / "ukb.toml").write_text(toml.format(notes=self.notes, base=self.base))
 
-    def note(self, name, body="text", desc="a note", type="reference", folder=None, extra=""):
+    def note(self, name, body="text", desc="a note", type="reference", folder=None, extra="", at=None):
+        """Write a note at its source. `at` sets its file time, in days from START."""
         path = (folder or self.notes) / f"{name}.md"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(f"---\nname: {name}\ndescription: {desc}\n{extra}metadata:\n  type: {type}\n---\n{body}\n")
+        if at is not None:
+            os.utime(path, (START + at * DAY, START + at * DAY))
         return path
+
+    def kept(self, name, origin="notes"):
+        """The text of every history version of a record, oldest first."""
+        folder = store.HOME / "history" / origin / f"{name}.md"
+        return [p.read_text().split("---\n")[-1].strip() for p in sorted(folder.glob("*"))] if folder.is_dir() else []
+
+
+class Copies(Store):
+    def test_sync_copies_the_file_with_its_time_and_never_touches_the_source(self):
+        """A copy that loses the file time cannot date its versions, and a sync that writes to a source breaks the one way rule."""
+        source = self.note("lock", "Take the lock.", at=1)
+        before = (source.read_bytes(), source.stat().st_mtime_ns)
+        self.assertEqual(sync.sync(), {"notes": (1, 0, 0)})
+        copy = store.HOME / "store" / "notes" / "lock.md"
+        self.assertEqual((copy.read_bytes(), copy.stat().st_mtime_ns), before)
+        self.assertEqual((source.read_bytes(), source.stat().st_mtime_ns), before)
+        self.assertEqual(sync.sync(), {})  # nothing changed, so nothing is copied and no version is made
+        os.utime(source, (START + 2 * DAY, START + 2 * DAY))  # touched, with the same text: still no version
+        self.assertEqual((sync.sync(), self.kept("lock")), ({}, []))
+        self.assertEqual(copy.stat().st_mtime_ns, source.stat().st_mtime_ns)
+
+    def test_a_changed_note_keeps_its_old_version_out_of_search(self):
+        """Overwriting the copy loses what the note said before; searching old versions returns stale text beside the fix."""
+        self.note("commits", "Use 8 to 12 commits.", at=1)
+        sync.sync()
+        self.note("commits", "Use 6 to 8 commits.", at=2)
+        self.assertEqual(sync.sync(), {"notes": (0, 1, 0)})
+        self.assertEqual(self.kept("commits"), ["Use 8 to 12 commits."])
+        hits = search.search("commits", retired=True)
+        self.assertEqual([(h.status, h.body.strip()) for h in hits], [("live", "Use 6 to 8 commits.")])
+        rows = index.connect().execute("SELECT status FROM doc WHERE name = 'commits' ORDER BY 1").fetchall()
+        self.assertEqual(rows, [("live",), ("superseded",)])
+
+    def test_one_version_is_kept_per_day(self):
+        """Keeping every draft of a file rewritten all day fills the disk; keeping none loses the day."""
+        for text, at in (("A", 1.1), ("B", 1.2), ("C", 1.3), ("D", 2.1)):
+            self.note("state", text, at=at)
+            sync.sync()
+        self.assertEqual(self.kept("state"), ["C"])  # the last text of day one; D is the current copy
+        self.note("state", "E", at=3.1)
+        sync.sync()
+        self.assertEqual(self.kept("state"), ["C", "D"])
+
+    def test_a_note_removed_at_its_source_is_retired_and_never_deleted(self):
+        """Deleting the copy with the source loses the memory; leaving it live keeps returning a note its agent dropped."""
+        source = self.note("target", "The target is the billing team.", at=1)
+        self.note("other", "Unrelated.", at=1)
+        sync.sync()
+        source.unlink()
+        self.assertEqual(sync.sync(), {"notes": (0, 0, 1)})
+        self.assertEqual(self.kept("target"), ["The target is the billing team."])
+        self.assertEqual(search.search("target billing"), [])
+        self.assertEqual([(h.name, h.status) for h in search.search("target billing", retired=True)], [("target", "removed")])
+        self.note("target", "The target is the search team.", at=5)  # the agent writes the note again
+        self.assertEqual([(h.status, h.body.strip()) for h in search.search("target", retired=True)],
+                         [("live", "The target is the search team.")])
+        self.assertEqual(self.kept("target"), ["The target is the billing team."])
+
+    def test_a_missing_folder_retires_nothing(self):
+        """An unplugged drive, or a typo in ukb.toml, would otherwise retire every record of that origin."""
+        self.note("lock", "Take the lock.")
+        sync.sync()
+        self.notes.rename(self.base / "moved")
+        self.assertEqual(sync.sync(), {})
+        self.assertEqual([h.name for h in search.search("lock")], ["lock"])
+
+    def test_dot_files_are_not_records(self):
+        """Finder's ._ files and dot folders would be stored, and searched, as notes."""
+        self.note("lock", "Take the lock.")
+        self.note("._lock", "junk about the lock")
+        self.note("x", "more about the lock", folder=self.notes / ".git")
+        self.assertEqual(sync.sync(), {"notes": (1, 0, 0)})
+        self.assertEqual([h.name for h in search.search("lock")], ["lock"])
+
+    def test_search_brings_in_a_change_a_rename_and_an_edit_that_keeps_its_time(self):
+        """A search that answers from the last copy returns what the note said before the agent corrected it."""
+        path = self.note("a", "first text", at=1)
+        self.assertEqual(search.search("first")[0].stem, "a")
+        moved = path.rename(self.notes / "b.md")
+        self.assertEqual([h.stem for h in search.search("first")], ["b"])
+        before = moved.stat()
+        moved.write_text(moved.read_text() + "more\n")
+        os.utime(moved, ns=(before.st_atime_ns, before.st_mtime_ns))
+        self.assertEqual(search.search("more")[0].stem, "b")
+        for hour, text in enumerate(("alpha", "beta", "gamma")):  # the third rewrite of a day leaves the file count as it was
+            self.note("c", text, at=3 + hour / 24)
+            self.assertEqual([h.body.strip() for h in search.search(text)], [text])
+
+    def test_the_first_root_keeps_a_file_matched_twice(self):
+        """Two roots over one folder would copy every file twice and return each result twice."""
+        (self.notes / "sub").mkdir()
+        (self.notes / "sub" / "raw.md").write_text("the lock rule\n")
+        self.roots('[[root]]\nname = "sub"\npath = "{notes}/sub"\ntype = "session"\nagent = "wing"\n'
+                   '[[root]]\nname = "notes"\npath = "{notes}"\n')
+        self.assertEqual([(h.root, h.type, h.agent) for h in search.search("lock rule")], [("sub", "session", "wing")])
+
+    def test_a_star_in_a_root_path_gives_one_origin_per_folder(self):
+        """Without it every project folder needs its own block in ukb.toml, and a new project goes unread."""
+        for project in ("alpha", "beta"):
+            self.note("n", f"the lock rule in {project}", folder=self.base / "projects" / project / "memory")
+        self.roots('[[root]]\npath = "{base}/projects/*/memory"\n')
+        self.assertEqual(sorted(h.root for h in search.search("lock rule")), ["alpha", "beta"])
+        for bad in ('name = "own"\npath = "{notes}"', 'name = "../up"\npath = "{notes}"', 'name = "nowhere"',
+                    'name = "x"\npath = "{notes}"\n[[root]]\nname = "x"\npath = "{base}"'):
+            self.roots("[[root]]\n" + bad + "\n")
+            with self.assertRaises(ValueError, msg=bad):  # own is kept for ukb remember; a name is one folder name
+                store.roots()
+
+    def test_init_is_safe_to_run_twice(self):
+        """A second init that rewrites ukb.toml would drop the roots the user listed."""
+        config = store.init()
+        config.write_text("# mine\n")
+        self.assertEqual(store.init().read_text(), "# mine\n")
 
 
 class Recall(Store):
     def test_search_returns_the_original_text_and_its_line(self):
         """A result that is a rewrite, or that points at the wrong line, cannot be checked against the file."""
-        path = self.note("lock", "intro\n\n## Rule\nTake the mkdir lock before any regress run.")
+        source = self.note("lock", "intro\n\n## Rule\nTake the mkdir lock before any regress run.")
         hit = search.search("regress lock")[0]
         self.assertIn("Take the mkdir lock before any regress run.", hit.body)
-        self.assertEqual(path.read_text().split("\n")[hit.line - 1], "## Rule")
+        self.assertEqual(Path(hit.path).read_bytes(), source.read_bytes())
+        self.assertIn(store.HOME / "store", Path(hit.path).parents)  # the hit is the copy, which one permission covers
+        self.assertEqual(Path(hit.path).read_text().split("\n")[hit.line - 1], "## Rule")
         self.assertEqual((hit.root, hit.name, hit.type, hit.heading), ("notes", "lock", "reference", "Rule"))
 
     def test_a_file_with_no_header_is_known_by_its_first_heading(self):
@@ -151,53 +273,16 @@ class Recall(Store):
         with self.assertRaises(ValueError):
             search.search("lock rule", tier="nonsense")
 
-
-class Index(Store):
-    def test_index_notices_a_rename_and_an_edit_that_keeps_its_time(self):
-        """Counting files and looking for newer ones misses a rename, and a restore that keeps the old time."""
-        path = self.note("a", "first text")
-        index.build()
-        self.assertFalse(index.stale())
-        moved = path.rename(self.notes / "b.md")
-        self.assertTrue(index.stale())
-        index.build()
-        before = moved.stat()
-        moved.write_text(moved.read_text() + "more\n")
-        os.utime(moved, ns=(before.st_atime_ns, before.st_mtime_ns))
-        self.assertTrue(index.stale())
-        self.assertEqual(search.search("more")[0].stem, "b")  # search rebuilt the index by itself
-
-    def test_a_raw_source_is_cleaned_in_the_index_and_never_in_the_file(self):
+    def test_a_raw_source_is_cleaned_in_the_index_and_never_in_a_file(self):
         """Cleaning the file itself would change a record that must stay word for word."""
         log = "[0:01] me: The lock.\n[0:02] me: The lock. It is a mkdir lock.\n"
         (self.notes / "call.md").write_text(log)
         self.roots('[[root]]\nname = "notes"\npath = "{notes}"\ntype = "source"\n')
         hit = search.search("mkdir lock")[0]
         self.assertEqual((hit.body.strip(), hit.line), ("[0:02] me: The lock. It is a mkdir lock.", 2))
-        self.assertEqual((self.notes / "call.md").read_text(), log)
+        self.assertEqual(((self.notes / "call.md").read_text(), Path(hit.path).read_text()), (log, log))
 
-    def test_the_first_root_keeps_a_file_matched_twice(self):
-        """Two roots over one folder would index every file twice and return each result twice."""
-        (self.notes / "sub").mkdir()
-        (self.notes / "sub" / "raw.md").write_text("the lock rule\n")
-        self.roots('[[root]]\nname = "sub"\npath = "{notes}/sub"\ntype = "session"\n'
-                   '[[root]]\nname = "notes"\npath = "{notes}"\n')
-        self.assertEqual([(h.root, h.type) for h in search.search("lock rule")], [("sub", "session")])
-
-    def test_a_star_in_a_root_path_gives_one_root_per_folder(self):
-        """Without it every project folder needs its own block in ukb.toml, and a new project goes unread."""
-        for project in ("alpha", "beta"):
-            self.note("n", f"the lock rule in {project}", folder=self.base / "projects" / project / "memory")
-        self.roots('[[root]]\npath = "{base}/projects/*/memory"\n')
-        self.assertEqual(sorted(h.root for h in search.search("lock rule")), ["alpha", "beta"])
-        self.roots('[[root]]\nname = "store"\npath = "{notes}"\n')
-        with self.assertRaises(ValueError):  # a root may not take the name of the owned folder
-            store.roots()
-        self.roots('[[root]]\nname = "nowhere"\n')
-        with self.assertRaises(ValueError):
-            store.roots()
-
-    def test_links_resolve_inside_one_root(self):
+    def test_links_resolve_inside_one_origin(self):
         """A link must not resolve to a note of the same name in another project, and a nested list is not a link."""
         self.note("a_note", "see [[b-note]] and [[missing]] and [[b-note|the other]]; data [[1, 2], [3]]")
         self.note("b_note", "plain")
@@ -207,19 +292,13 @@ class Index(Store):
             "SELECT link.target, d.name FROM link LEFT JOIN doc d ON d.id = link.dst ORDER BY 1").fetchall()
         self.assertEqual(got, [("b-note", "b_note"), ("missing", None)])
 
-    def test_init_is_safe_to_run_twice(self):
-        """A second init that rewrites ukb.toml would drop the roots the user listed."""
-        config = store.init()
-        config.write_text("# mine\n")
-        self.assertEqual(store.init().read_text(), "# mine\n")
-
 
 class Write(Store):
     def test_remember_never_overwrites_and_checks_the_header(self):
         """An agent that writes a second note under an old name would silently destroy the first."""
         store.remember("feedback", "no-dashes", 'Never use a dash: "ever"', "the user, 2026-07-30", "No dashes in prose.")
         hit = search.search("dashes prose")[0]
-        self.assertEqual((hit.root, hit.type, hit.name), ("store", "feedback", "no-dashes"))
+        self.assertEqual((hit.root, hit.type, hit.name), ("own", "feedback", "no-dashes"))
         self.assertEqual(store.front(Path(hit.path).read_text())[0]["description"], 'Never use a dash: "ever"')
         for bad in (dict(name="no-dashes"), dict(type="rule"), dict(name="../escape"), dict(description="two\nlines"),
                     dict(source=" "), dict(body=" "), dict(date="yesterday")):
@@ -240,11 +319,12 @@ class Write(Store):
         store.retire("commits-v1")  # a second call replaces the field where it stands
         self.assertEqual(path.read_text().count("status:"), 1)
         self.assertEqual(store.front(path.read_text())[0]["status"], "expired")
-        with self.assertRaises(ValueError):
-            store.retire("not-here")
-        (store.HOME / "store" / "feedback" / "bare.md").write_text("a file somebody dropped in, with no header\n")
-        with self.assertRaises(ValueError):
-            store.retire("bare")
+        self.note("copied", "A note an agent wrote in its own folder.")
+        sync.sync()
+        (store.HOME / "store" / "own" / "feedback" / "bare.md").write_text("a file somebody dropped in, with no header\n")
+        for name in ("not-here", "copied", "bare"):  # a copy is corrected where it came from, never here
+            with self.assertRaises(ValueError, msg=name):
+                store.retire(name)
 
 
 class Tree(Store):
@@ -277,14 +357,19 @@ class Tree(Store):
 class Lint(Store):
     def test_lint_counts_what_is_broken(self):
         """A lint that passes a dead link or a made up type lets the store rot with nobody seeing it."""
-        self.note("ok", "see [[ok]]")
+        self.note("ok", "see [[ok]] and [[dropped]]")
+        self.note("dropped", "a note the agent will drop", at=1)
         self.assertEqual(lint.lint(lambda line: None), 0)
+        dropped = self.note("dropped", "a note the agent will drop, in its second version", at=2)
+        self.assertEqual(lint.lint(lambda line: None), 0)  # a record with an older version still resolves to the live one
+        dropped.unlink()  # the link now points at a record that was removed: the copy is kept, the link is dead
         self.note("bad", "see [[nowhere]]", type="rule", extra="superseded_by: nobody\n")
         (self.notes / "MEMORY.md").write_text("- [Ok](ok.md) one\n- [Old](deleted.md) two\n")
         out = []
-        self.assertEqual(lint.lint(out.append), 5)
+        self.assertEqual(lint.lint(out.append), 6)
         text = "\n".join(out)
-        for expected in ("[[nowhere]]", "'rule'", "'nobody'", "deleted.md", "bad.md"):
+        for expected in ("[[nowhere]]", "[[dropped]] in ok (the record was removed; a copy is kept)", "'rule'", "'nobody'",
+                         "deleted.md", "bad.md"):
             self.assertIn(expected, text)
 
 

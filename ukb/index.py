@@ -1,14 +1,14 @@
-"""The derived index: one SQLite file built from the records. It can be deleted at any time."""
+"""The derived index: one SQLite file built from the store. It can be deleted at any time."""
 import hashlib
 import os
 import re
 import sqlite3
 
-from . import store
+from . import store, sync
 
-VERSION = 1  # raise it when the tables change, so an old index is rebuilt
+VERSION = 2  # raise it when the tables change, so an old index is rebuilt
 SCHEMA = f"""
-CREATE TABLE doc(id INTEGER PRIMARY KEY, root, path UNIQUE, stem, name, title, type, status, superseded_by,
+CREATE TABLE doc(id INTEGER PRIMARY KEY, root, agent, path UNIQUE, stem, name, title, type, status, superseded_by,
                  description, source, date, bytes, mtime, sha);
 CREATE TABLE link(src INTEGER, target, dst INTEGER);
 CREATE TABLE meta(roots);
@@ -24,7 +24,7 @@ def path():
 
 
 def build():
-    """Rebuild the whole index from the files and return a short report."""
+    """Rebuild the whole index from the store and return a short report."""
     store.HOME.mkdir(parents=True, exist_ok=True)
     tmp = path().with_suffix(f".{os.getpid()}.tmp")  # built aside, then swapped in: a reader never sees half an index
     tmp.unlink(missing_ok=True)
@@ -32,20 +32,32 @@ def build():
         db = sqlite3.connect(tmp)
         db.executescript(SCHEMA)
         db.execute("INSERT INTO meta VALUES (?)", (repr(store.roots()),))
+        defaults = {origin: d for origin, _, _, d in store.roots()}
+        held = list(store.files())
+        current = {(origin, rel) for origin, rel, _, is_current in held if is_current}
+        last = {}  # the newest version of a record that has no current copy: it was removed at its source
+        for origin, rel, file, is_current in held:
+            if not is_current and (origin, rel) not in current:
+                last[origin, rel] = max(last.get((origin, rel), file), file, key=lambda f: f.name)
         resent_before = resent_after = 0
-        for root, folder, file, defaults in store.files():
+        for origin, rel, file, is_current in held:
             raw = file.read_bytes()
             text = raw.decode("utf8", "replace").replace("\r\n", "\n")
-            rec, skip = store.describe(root, folder, file, defaults, text)
+            rec, skip = store.describe(origin, rel, file, defaults.get(origin, {}), text)
+            removed = last.get((origin, rel)) == file
+            if not is_current:
+                rec["status"] = "removed" if removed else "superseded"
             doc = db.execute(
-                "INSERT INTO doc VALUES (NULL,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (rec["root"], rec["path"], rec["stem"], rec["name"], rec["title"], rec["type"], rec["status"],
-                 rec["superseded_by"], rec["description"], rec["source"], rec["date"], len(raw),
+                "INSERT INTO doc VALUES (NULL,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (rec["root"], rec["agent"], rec["path"], rec["stem"], rec["name"], rec["title"], rec["type"],
+                 rec["status"], rec["superseded_by"], rec["description"], rec["source"], rec["date"], len(raw),
                  file.stat().st_mtime_ns, hashlib.sha1(raw).hexdigest()),
             ).lastrowid
-            db.executemany("INSERT INTO link VALUES (?,?,NULL)", [(doc, t.strip()) for t in set(LINK.findall(text))])
-            if file.name == store.HAND_INDEX:
-                continue
+            if not (is_current or removed) or file.name == store.HAND_INDEX:
+                continue  # an older version of a record is listed by `ukb history`, not searched
+            if is_current:
+                db.executemany("INSERT INTO link VALUES (?,?,NULL)",
+                               [(doc, t.strip()) for t in set(LINK.findall(text))])
             lines = list(enumerate(text.split("\n"), 1))[skip:]
             if rec["type"] == "source":
                 resent_before += sum(len(line) for _, line in lines)
@@ -54,24 +66,30 @@ def build():
             title = f"{rec['name']} {rec['description'] or rec['title']}"
             db.executemany("INSERT INTO sec VALUES (?,?,?,?,?)",
                            [(title, h, body, doc, n) for h, n, body in store.sections(lines)])
-        # A [[link]] resolves inside its own root, by record name or file name; _ and - are equal.
+        # A [[link]] resolves inside its own origin, by record name or file name; _ and - are equal.
+        # The live record wins; a link to a record that was removed still finds the copy that was kept.
         db.execute("""
             UPDATE link SET dst = (
               SELECT d.id FROM doc d JOIN doc s ON s.id = link.src
               WHERE d.root = s.root
                 AND replace(lower(link.target), '_', '-')
                     IN (replace(lower(d.name), '_', '-'), replace(lower(d.stem), '_', '-'))
-              LIMIT 1)""")
+              ORDER BY d.status != 'live', d.status != 'removed', d.date DESC LIMIT 1)""")
         db.commit()
-        docs, secs = (db.execute(f"SELECT count(*) FROM {t}").fetchone()[0] for t in ("doc", "sec"))
-        per_root = db.execute("SELECT root, count(*), sum(status != 'live') FROM doc GROUP BY root ORDER BY root").fetchall()
+        secs = db.execute("SELECT count(*) FROM sec").fetchone()[0]
+        per_root = db.execute(
+            """SELECT root, sum(status = 'live'), sum(status = 'removed'), sum(status NOT IN ('live', 'removed'))
+               FROM doc GROUP BY root ORDER BY root""").fetchall()
         db.close()
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
     os.replace(tmp, path())
-    report = [f"{docs} files, {secs} sections, {path().stat().st_size // 1024} KB index at {path()}"]
-    report += [f"  {root}: {n} files" + (f" ({retired} retired)" if retired else "") for root, n, retired in per_root]
+    report = [f"{sum(n for _, n, _, _ in per_root)} live records, {secs} sections, "
+              f"{path().stat().st_size // 1024} KB index at {path()}"]
+    for root, live, removed, older in per_root:
+        extra = [f"{n} {what}" for n, what in ((removed, "removed at the source"), (older, "older or retired")) if n]
+        report.append(f"  {root}: {live} live" + (f" ({', '.join(extra)})" if extra else ""))
     if resent_before > resent_after:
         report.append(f"  raw sources: {resent_before // 1024} KB of text, {resent_after // 1024} KB "
                       "after dropping lines a live transcriber resent")
@@ -79,7 +97,7 @@ def build():
 
 
 def stale():
-    """True when the index does not match the files: one was added, removed, renamed or changed, or the roots were edited."""
+    """True when the index does not match the store: a file was added, moved or changed, or ukb.toml was edited."""
     if not path().exists():
         return True
     try:
@@ -100,7 +118,8 @@ def stale():
 
 
 def connect():
-    """The index, rebuilt first if it no longer matches the files. Search and lint never answer from an old one."""
+    """The index, after a sync and a rebuild if anything changed. Search and lint never answer from an old one."""
+    sync.sync()
     if stale():
         build()
     return sqlite3.connect(path())

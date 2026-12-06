@@ -1,8 +1,11 @@
-"""The file store: which folders hold records, and how one record is written down.
+"""The file store: one directory that holds a copy of every agent's memory, and how one record is written down.
+
+  store/<origin>/...     the current copy of every record; store/own/ holds what `ukb remember` wrote
+  history/<origin>/...   every version a change replaced, and every note that was removed at its source
 
 A record is a plain text file. A curated record starts with a short header block;
 a raw source is kept word for word and needs none. The index, search and lint are
-all derived from these files, so the files are the only thing that has to be kept.
+all derived from these two folders, so they are the only thing that has to be kept.
 """
 import datetime
 import glob
@@ -24,7 +27,8 @@ TIERS = {  # tier: the record types in it
     "source": ("source",),                              # raw text, kept word for word
 }
 TYPES = {t: tier for tier, types in TIERS.items() for t in types}
-STATUSES = ("live", "superseded", "expired")
+STATUSES = ("live", "superseded", "removed", "expired")  # removed: the note is gone from the folder it came from
+OWN = "own"               # the origin of records written by `ukb remember`
 HAND_INDEX = "MEMORY.md"  # an index kept by hand (Claude Code's): linted, never searched
 CHUNK = 1500              # characters; a longer section is cut at a line end
 
@@ -32,15 +36,17 @@ HEAD = re.compile(r"#{1,6}\s+(.*)")
 SPOKEN = re.compile(r"\[\d+:\d+\] (me|them): (.*)")
 DATE = re.compile(r"20\d\d-\d\d-\d\d")
 SLUG = re.compile(r"[a-z0-9][a-z0-9_-]*")
+ORIGIN = re.compile(r"\w[\w .-]*")
 
 STARTER = """\
-# Folders this store reads in place. Nothing in them is ever changed.
-# A * in a path gives one root per matching folder, named after the part the * matched.
+# Folders whose files are copied into this store. Nothing in them is ever changed.
+# A * in a path gives one origin per matching folder, named after the part the * matched.
 #
 # [[root]]
-# name = "notes"            # shown in results and in the index
+# name = "notes"            # the origin: shown in results, and the folder name under store/
 # path = "~/Documents/notes"
 # glob = "**/*.md"          # the default
+# agent = "my-agent"        # who writes there
 # type = "reference"        # for files that have no header block
 # status = "superseded"     # an old copy: kept, and left out of search unless asked for
 """
@@ -48,27 +54,25 @@ STARTER = """\
 
 def init():
     """Create the home folder with a starter list of roots. Safe to run twice."""
-    (HOME / "store").mkdir(parents=True, exist_ok=True)
+    (HOME / "store" / OWN).mkdir(parents=True, exist_ok=True)
     config = HOME / "ukb.toml"
     if not config.exists():
-        claude = '\n[[root]]  # Claude Code memory folders, one root per project\npath = "~/.claude/projects/*/memory"\n'
+        claude = ('\n[[root]]  # Claude Code memory folders, one origin per project\n'
+                  'path = "~/.claude/projects/*/memory"\nagent = "claude-code"\n')
         config.write_text(STARTER + (claude if (Path.home() / ".claude/projects").is_dir() else ""))
     return config
 
 
 def roots():
-    """Every folder that is read: (name, folder, glob, defaults). The owned folder comes first.
-
-    The others come from ukb.toml and are read in place.
-    """
-    out = [("store", HOME / "store", "**/*.md", {})]
+    """Every folder that memories are copied from, as ukb.toml lists them: (origin, folder, glob, defaults)."""
+    out = []
     config = HOME / "ukb.toml"
     if config.exists():
         slug = re.sub(r"[^A-Za-z0-9]", "-", str(Path.home())) + "-"  # how Claude Code names a project folder
         for r in tomllib.loads(config.read_text()).get("root", []):
             if "path" not in r:
                 raise ValueError("ukb.toml: every root needs a path")
-            defaults = {k: r[k] for k in ("type", "status") if k in r}
+            defaults = {k: r[k] for k in ("type", "status", "agent") if k in r}
             if defaults.get("type", "reference") not in TYPES or defaults.get("status", "live") not in STATUSES:
                 raise ValueError(f"ukb.toml: {defaults} is not a known type or status")
             pattern = os.path.expanduser(r["path"])
@@ -84,20 +88,30 @@ def roots():
                 out.append((part.removeprefix(slug).removeprefix("Documents-"), Path(folder),
                             r.get("glob", "**/*.md"), defaults))
     names = [name for name, *_ in out]
+    if bad := sorted(n for n in names if n == OWN or not ORIGIN.fullmatch(n)):
+        raise ValueError(f"ukb.toml: {', '.join(bad)} cannot be the name of a root ({OWN} is kept for ukb remember)")
     if clash := sorted({n for n in names if names.count(n) > 1}):
         raise ValueError(f"ukb.toml: two roots are named {', '.join(clash)}")
     return out
 
 
+def hidden(rel):
+    """A dot file or a file in a dot folder is never a record."""
+    return any(part.startswith(".") for part in Path(rel).parts)
+
+
 def files():
-    """Every file to read, once: (root name, root folder, path, defaults). The first root to match a file keeps it."""
-    seen = set()
-    for name, folder, pattern, defaults in roots():
-        for path in sorted(folder.glob(pattern)):
-            real = path.resolve()
-            if path.is_file() and real not in seen:
-                seen.add(real)
-                yield name, folder, path, defaults
+    """Every file the store holds: (origin, path inside the origin, file, current).
+
+    A history version comes with current False, and with the path of the record it is a version of.
+    """
+    for kind, current in (("store", True), ("history", False)):
+        base = HOME / kind
+        for origin in sorted(p for p in base.glob("*") if p.is_dir() and not hidden(p.name)):
+            for file in sorted(origin.rglob("*")):
+                rel = file.relative_to(origin)
+                if file.is_file() and not hidden(rel):
+                    yield origin.name, (rel if current else rel.parent), file, current
 
 
 def front(text):
@@ -117,22 +131,22 @@ def front(text):
     return fm, m.group(0).rstrip("\n").count("\n") + 1
 
 
-def describe(root, folder, path, defaults, text):
+def describe(origin, rel, file, defaults, text):
     """What the index keeps about one file, and how many header lines to skip."""
     fm, skip = front(text)
-    rel = path.relative_to(folder)
     stem = rel.with_suffix("").as_posix()
     dates = (DATE.findall(str(fm.get("date", ""))) or DATE.findall(str(fm.get("modified", "")))
              or DATE.findall(rel.as_posix())[-1:])
     headings = (m.group(1).strip() for m in map(HEAD.match, text.split("\n")[skip:]) if m)
     return {
-        "root": root, "path": str(path), "stem": stem, "name": fm.get("name", stem),
+        "root": origin, "agent": defaults.get("agent", ""), "path": str(file), "stem": stem,
+        "name": fm.get("name", stem),
         "title": next(headings, ""),  # stands in for the description of a file that has no header
         "type": fm.get("type") or defaults.get("type") or "reference",
         "status": (fm.get("status") or defaults.get("status") or "live").lower(),
         "superseded_by": fm.get("superseded_by", ""),
         "description": fm.get("description", ""), "source": fm.get("source", ""),
-        "date": dates[0] if dates else datetime.date.fromtimestamp(path.stat().st_mtime).isoformat(),
+        "date": dates[0] if dates else datetime.date.fromtimestamp(file.stat().st_mtime).isoformat(),
     }, skip
 
 
@@ -189,12 +203,12 @@ def set_fields(text, **fields):
 
 
 def owned(name):
-    """The file of a record in the owned folder, or None."""
-    return next(iter(sorted((HOME / "store").glob(f"*/{name}.md"))), None) if SLUG.fullmatch(name) else None
+    """The file of a record that `ukb remember` wrote, or None."""
+    return next(iter(sorted((HOME / "store" / OWN).glob(f"*/{name}.md"))), None) if SLUG.fullmatch(name) else None
 
 
 def remember(type, name, description, source, body, date=None):
-    """Write one new record into the owned folder and return its path. An existing record is never overwritten."""
+    """Write one new record into the store and return its path. An existing record is never overwritten."""
     date = date or datetime.date.today().isoformat()
     if type not in TYPES:
         raise ValueError(f"type must be one of: {', '.join(TYPES)}")
@@ -209,7 +223,7 @@ def remember(type, name, description, source, body, date=None):
         raise ValueError("the record has no text")
     if owned(name):
         raise ValueError(f"a record named {name} exists: correct that file in place, or retire it and use a new name")
-    path = HOME / "store" / type / f"{name}.md"
+    path = HOME / "store" / OWN / type / f"{name}.md"
     path.parent.mkdir(parents=True, exist_ok=True)
     head = {"name": name, "description": json.dumps(description.strip(), ensure_ascii=False), "type": type,
             "source": json.dumps(source.strip(), ensure_ascii=False), "date": date, "status": "live"}
@@ -219,10 +233,11 @@ def remember(type, name, description, source, body, date=None):
 
 
 def retire(name, by=None):
-    """Mark an owned record as replaced by another record, or as no longer true. The file and its text stay."""
+    """Mark a record that `ukb remember` wrote as replaced by another record, or as no longer true. Its text stays."""
     path = owned(name)
     if not path:
-        raise ValueError(f"no owned record named {name}: a record in another root is corrected in its own file")
+        raise ValueError(f"no record named {name} was written by ukb remember: "
+                         "a copied record is corrected in the folder it came from")
     fields = {"status": "superseded", "superseded_by": by} if by else {"status": "expired"}
     path.write_text(set_fields(path.read_text(), **fields))
     return path

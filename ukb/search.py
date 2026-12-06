@@ -14,7 +14,7 @@ STOP = set(
 # Set on 42 questions over one store: move it if your own questions say otherwise.
 WEAK = 0.5
 
-Hit = namedtuple("Hit", "rowid root stem name type status superseded_by date path line heading snippet body score")
+Hit = namedtuple("Hit", "rowid root agent stem name type status superseded_by date path line heading snippet body score")
 
 
 def words(q):
@@ -47,7 +47,7 @@ def search(q, k=5, type=None, tier=None, root=None, since=None, until=None, reti
             where.append(clause)
             args.append(value)
     rows = (db or index.connect()).execute(
-        f"""SELECT sec.rowid, d.root, d.stem, d.name, d.type, d.status, d.superseded_by, d.date, d.path,
+        f"""SELECT sec.rowid, d.root, d.agent, d.stem, d.name, d.type, d.status, d.superseded_by, d.date, d.path,
                    sec.line, sec.heading, snippet(sec, 2, '[', ']', ' ... ', 30), sec.body,
                    bm25(sec, 3.0, 2.0, 1.0) AS score
             FROM sec JOIN doc d ON d.id = sec.doc
@@ -57,7 +57,7 @@ def search(q, k=5, type=None, tier=None, root=None, since=None, until=None, reti
     out, seen = [], {}
     for hit in map(Hit._make, rows):
         seen[hit.path] = seen.get(hit.path, 0) + 1
-        if seen[hit.path] <= per_doc:
+        if seen[hit.path] <= per_doc:  # at most per_doc sections of one file
             out.append(hit)
         if len(out) == k:
             break
