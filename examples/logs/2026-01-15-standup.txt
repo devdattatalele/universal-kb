@@ -1,0 +1,3 @@
+Asha: the export job filled the disk again last night
+Ravi: then we stop running it every night and run it weekly
+Asha: weekly on Sunday, and I will add an alert at 80 percent disk

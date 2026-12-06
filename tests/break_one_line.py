@@ -30,6 +30,7 @@ M = [  # (file, [(old, new)], the test that must fail)
     ("store.py", [("if n == OWN or not ORIGIN.fullmatch(n))", "if False)")], "test_a_star_in_a_root_path_gives_one_origin_per_folder"),
     ("store.py", [('part.removeprefix(slug).removeprefix("Documents-")', '"same"')], "test_a_star_in_a_root_path_gives_one_origin_per_folder"),
     ("store.py", [("names.count(n) > 1", "names.count(n) > 99")], "test_a_star_in_a_root_path_gives_one_origin_per_folder"),
+    ("store.py", [("            if not os.path.isabs(pattern):", "            if False:")], "test_a_relative_root_starts_at_the_home_folder"),
     ("store.py", [("    if not config.exists():", "    if True:")], "test_init_is_safe_to_run_twice"),
     ("store.py", [("yield origin.name, (rel if current else rel.parent), file, current", "yield origin.name, rel, file, current")], "test_a_changed_note_keeps_its_old_version_out_of_search"),
     # copying in
@@ -93,6 +94,7 @@ for file, swaps, test in M:
         work = Path(tmp) / "p"
         shutil.copytree(SRC / "ukb", work / "ukb", ignore=shutil.ignore_patterns("__pycache__"))
         shutil.copytree(SRC / "tests", work / "tests", ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(SRC / "examples", work / "examples")
         target = work / "ukb" / file
         text = target.read_text()
         for old, new in swaps:

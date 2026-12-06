@@ -2,6 +2,7 @@
 import contextlib
 import io
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -51,6 +52,7 @@ class Format(unittest.TestCase):
         self.assertEqual(search.match_expr("the of and"), "")
 
 
+EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
 DAY = 86_400
 START = 20_600 * DAY  # midnight UTC, so that `at=1.5` is noon of day one
 
@@ -187,6 +189,29 @@ class Copies(Store):
             self.roots("[[root]]\n" + bad + "\n")
             with self.assertRaises(ValueError, msg=bad):  # own is kept for ukb remember; a name is one folder name
                 store.roots()
+
+    def test_a_relative_root_starts_at_the_home_folder(self):
+        """Taken from wherever the command happens to run, a relative path reads another folder, or none."""
+        self.note("lock", "the lock rule")
+        self.roots('[[root]]\nname = "notes"\npath = "../notes"\n')
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.base.parent)
+        self.assertEqual([h.name for h in search.search("lock rule")], ["lock"])
+
+    def test_the_examples_work_as_the_readme_says(self):
+        """A README whose first commands fail is worse than none, and nobody would notice the examples break."""
+        shutil.copytree(EXAMPLES, self.base / "examples")
+        shutil.copy(EXAMPLES / "ukb.toml", store.HOME / "ukb.toml")
+        found = lambda q, **kw: [f"{h.root}/{h.stem}" for h in search.search(q, k=2, per_doc=1, **kw)]
+        self.assertEqual(found("which port does the dashboard run on")[0], "agent-memory/project_dashboard")
+        self.assertEqual(found("operations"), ["wiki/backups"])              # a tag, from a header in other words
+        self.assertEqual(found("failed upload retried")[0], "wiki/uploads")  # and not the wiki's own index page
+        self.assertEqual(found("ship on a Friday")[0], "rules/AGENTS")
+        self.assertEqual(found("export weekly disk")[0], "logs/2026-01-15-standup")
+        self.assertEqual(found("backup", type="concept"), ["wiki/backups"])
+        call = search.search("move the export to Sunday", type="source")[0]
+        self.assertEqual(call.body.count("me:"), 1)  # the line the transcriber resent twice is kept once
+        self.assertEqual(lint.lint(lambda line: None), 0)
 
     def test_init_is_safe_to_run_twice(self):
         """A second init that rewrites ukb.toml would drop the roots the user listed."""

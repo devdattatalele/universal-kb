@@ -1,0 +1,29 @@
+# Four small folders, each kept a different way. To try them:
+#
+#   python3 -m ukb init
+#   cp examples/ukb.toml local/ukb.toml
+#   python3 -m ukb build
+#
+# A path that does not start with / or ~ is taken from the folder this file is in.
+
+[[root]]
+name = "agent-memory"        # one fact per file, a header on each, and an index kept by hand
+path = "../examples/agent-memory"
+agent = "coding-agent"
+
+[[root]]
+name = "wiki"                # a wiki: other header words, links between pages, and its own index page
+path = "../examples/wiki"
+agent = "wiki-keeper"
+index = "index.md"
+
+[[root]]
+name = "rules"               # one file of rules, with no header at all
+path = "../examples/rules"
+type = "procedure"
+
+[[root]]
+name = "logs"                # raw logs, kept word for word
+path = "../examples/logs"
+glob = "*"
+type = "source"

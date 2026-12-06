@@ -77,6 +77,8 @@ def roots():
             if defaults.get("type", "reference") not in TYPES or defaults.get("status", "live") not in STATUSES:
                 raise ValueError(f"ukb.toml: {defaults} is not a known type or status")
             pattern = os.path.expanduser(r["path"])
+            if not os.path.isabs(pattern):  # a path with no / or ~ in front starts at the folder ukb.toml is in
+                pattern = os.path.normpath(HOME / pattern)
             if "*" not in pattern:
                 if "name" not in r:
                     raise ValueError(f"ukb.toml: the root at {r['path']} needs a name")
