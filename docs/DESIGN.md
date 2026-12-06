@@ -24,6 +24,16 @@ The first version read each agent's folder in place. Three things moved it to a 
 
 What a rule should not do is choose between two different notes. Among 163 notes that agents wrote in 17 project folders, a similarity check on descriptions found 6 pairs, and 2 of them were different notes that only shared words. So versions of one note are settled by time, and doubles between agents are listed for an agent or the user to settle.
 
+## Notes kept another way
+
+The tool was first shaped by one person's notes: a header on every file, a fixed set of type words, and an index page with one name. Other people keep memory differently, so it was tried on four shapes: an agent's memory folder, a wiki with its own index page and other header words, one rules file, and raw logs. Three things fell short, and were changed:
+
+- A header that said `summary`, `title`, `updated` or `tags` was read as a note with no description, today's date, and tags that no search could find. These words are now read.
+- A type word outside the built in nine was a lint fault and could not be used as a filter. Any type word is now kept, searched and filtered.
+- A wiki's own index page was searched, and came back second for a question about a page it lists. A root can now name its index page, which is then linted and not searched.
+
+The four shapes are in `examples/`, and one test runs them the way the README tells a new user to.
+
 ## Tiers
 
 Memory services usually keep several kinds of memory: the raw turns, facts drawn from them, summaries of sessions, a profile of the user, procedures, and compiled pages. `ukb` keeps the same kinds as record types in plain files:
@@ -79,8 +89,8 @@ Three stores, all one user's real notes. The questions were written by the perso
 | Retriever | Right record in the top five | In first place |
 |---|---|---|
 | Plain keyword count per file (grep) | 26 | 12 |
-| `ukb search` | 35 | 28 |
-| `ukb search --all` | 35 | 28 |
+| `ukb search` | 35 | 27 |
+| `ukb search --all` | 35 | 27 |
 
 - With `--all`, 6 of 215 top five places hold a note that was removed at its source. An older version of a live record is never searched: `ukb history` lists the versions.
 - Questions about a project other than the main one: 6 of 8.
@@ -88,7 +98,8 @@ Three stores, all one user's real notes. The questions were written by the perso
 - All 8 misses are reworded questions. On stores A and B every miss was a reworded question too.
 - The five returned sections averaged 6,300 characters, against 72,000 for the whole right file.
 - A search with nothing changed takes 0.09 s. A full sync and rebuild takes 0.3 s.
-- Every mistake the tests name was put into the code one at a time (56 of them), and the test that names it failed each time.
+- A score moves with the store. Between two runs a day apart, one long note grew and took first place from the right record for one question; the right record stayed in the top five.
+- Every mistake the tests name was put into the code one at a time (68 of them), and the test that names it failed each time.
 
 ## Evidence from outside
 
@@ -104,6 +115,7 @@ Three stores, all one user's real notes. The questions were written by the perso
 
 - The weak match line is a warning, not a filter. Its threshold (0.5) was set on 47 questions over two stores. It catches a question far from the store's subjects and passes one that only shares words with it, so the text of a hit has to be read.
 - Reworded questions are where keyword search misses. The agent should search again in the words the note would use.
+- Only `[[name]]` links are resolved and checked. An ordinary markdown link from one note to another is not.
 - One version is kept per record per day. Two rewrites inside one day leave the later one.
 - A record written by `remember` and then edited by hand keeps no older version. Only copies do.
 - The profile tier is shown in full only while it fits the load limit. Across 17 projects it does not, and the root index falls back to one line per group. A profile belongs to one project.
