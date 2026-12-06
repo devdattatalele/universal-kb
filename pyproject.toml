@@ -1,0 +1,16 @@
+[project]
+name = "ukb"
+version = "0.1.0"
+description = "A local memory store for agents: plain files are the truth, one SQLite index is rebuilt from them."
+readme = "README.md"
+requires-python = ">=3.11"
+
+[project.scripts]
+ukb = "ukb.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["ukb"]
