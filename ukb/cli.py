@@ -72,7 +72,7 @@ def main(argv=None):
     s = sub.add_parser("search")
     s.add_argument("query")
     s.add_argument("-k", type=int, default=5)
-    s.add_argument("--type", choices=store.TYPES)
+    s.add_argument("--type", help="a built in record type, or any type word your own notes use")
     s.add_argument("--tier", choices=store.TIERS)
     s.add_argument("--root")
     s.add_argument("--since", help="a date like 2026-01-31")

@@ -289,6 +289,12 @@ class Recall(Store):
         self.assertEqual([h.name for h in search.search("lock rule", type="feedback")], ["rule"])
         with self.assertRaises(ValueError):
             search.search("lock rule", tier="nonsense")
+        self.note("idea", "a thought about the lock rule", type="concept")  # a type word from somebody else's notes
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            cli.main(["search", "lock rule", "--type", "concept"])
+        self.assertEqual([line.split(":")[0].split("/")[-1] for line in out.getvalue().split("\n") if "[notes]" in line],
+                         ["idea.md"])
 
     def test_a_raw_source_is_cleaned_in_the_index_and_never_in_a_file(self):
         """Cleaning the file itself would change a record that must stay word for word."""
@@ -399,9 +405,9 @@ class Lint(Store):
         self.note("bad", "see [[nowhere]]", type="rule", extra="superseded_by: nobody\n")
         (self.notes / "MEMORY.md").write_text("- [Ok](ok.md) one\n- [Old](deleted.md) two\n")
         out = []
-        self.assertEqual(lint.lint(out.append), 6)
+        self.assertEqual(lint.lint(out.append), 5)  # a type word of the user's own is noted, and is not a fault
         text = "\n".join(out)
-        for expected in ("[[nowhere]]", "[[dropped]] in ok (the record was removed; a copy is kept)", "'rule'", "'nobody'",
+        for expected in ("[[nowhere]]", "[[dropped]] in ok (the record was removed; a copy is kept)", "notes: rule 1", "'nobody'",
                          "deleted.md", "bad.md"):
             self.assertIn(expected, text)
 

@@ -80,6 +80,8 @@ M = [  # (file, [(old, new)], the test that must fail)
     ("lint.py", [("WHERE s.status = 'live' AND (link.dst IS NULL OR d.status != 'live')", "WHERE s.status = 'live' AND link.dst IS NULL")], "test_lint_counts_what_is_broken"),
     ("lint.py", [("problems += len(found) if counted else 0", "problems += 0")], "test_lint_counts_what_is_broken"),
     ("lint.py", [("AND type NOT IN ({marks})", "AND 0")], "test_lint_counts_what_is_broken"),
+    ("lint.py", [('[f"{root}: {\', \'.join(types)}" for root, types in own.items()], counted=False)', '[f"{root}: {\', \'.join(types)}" for root, types in own.items()])')], "test_lint_counts_what_is_broken"),
+    ("cli.py", [('s.add_argument("--type", help="a built in record type, or any type word your own notes use")', 's.add_argument("--type", choices=store.TYPES)')], "test_tier_and_type_filters"),
     ("cli.py", [('print(hit.body + "\\n" if full else', 'print(hit.body + "\\n" if False else')], "test_an_agent_with_no_file_access_can_read_the_text_and_the_versions"),
 ]
 bad = 0

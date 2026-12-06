@@ -41,11 +41,7 @@ def lint(out=print):
                FROM link JOIN doc s ON s.id = link.src LEFT JOIN doc d ON d.id = link.dst
                WHERE s.status = 'live' AND (link.dst IS NULL OR d.status != 'live') GROUP BY 1, 2 ORDER BY 1, 2""")])
 
-    marks = ",".join("?" * len(store.TYPES))
-    found = [f"{root}/{stem}: type {type!r} is not one of the record types"
-             for root, stem, type in rows(f"""SELECT root, stem, type FROM doc WHERE status = 'live'
-                                              AND type NOT IN ({marks}) ORDER BY 1, 2""", *store.TYPES)]
-    found += [f"{root}/{stem}: status {status!r} is not one of {', '.join(store.STATUSES)}"
+    found = [f"{root}/{stem}: status {status!r} is not one of {', '.join(store.STATUSES)}"
               for root, stem, status in rows(
                   f"SELECT root, stem, status FROM doc WHERE status NOT IN ({','.join('?' * len(store.STATUSES))})",
                   *store.STATUSES)]
@@ -71,6 +67,13 @@ def lint(out=print):
                    GROUP BY sha HAVING count(*) > 1 ORDER BY 1""")
     report("NOTE, THE SAME LIVE FILE IN TWO PLACES", [names for (names,) in same[:10]] +
            ([f"and {len(same) - 10} more"] if len(same) > 10 else []), counted=False)
+    marks = ",".join("?" * len(store.TYPES))
+    own = {}  # notes kept another way use their own type words: they are searched and filtered like any other
+    for root, type, n in rows(f"""SELECT root, type, count(*) FROM doc WHERE status = 'live'
+                                  AND type NOT IN ({marks}) GROUP BY 1, 2 ORDER BY 1, 2""", *store.TYPES):
+        own.setdefault(root, []).append(f"{type} {n}")
+    report("NOTE, TYPE WORDS OUTSIDE THE BUILT IN ONES (they count as knowledge in the index)",
+           [f"{root}: {', '.join(types)}" for root, types in own.items()], counted=False)
     listed = {origin for origin, *_ in store.roots()} | {store.OWN}
     held = {origin for origin, *_ in store.files()}
     report("NOTE, ORIGINS IN THE STORE THAT NO ROOT COPIES FROM ANY MORE", sorted(held - listed), counted=False)
