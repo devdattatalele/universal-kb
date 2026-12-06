@@ -20,7 +20,12 @@ M = [  # (file, [(old, new)], the test that must fail)
     ("store.py", [("if before and said.startswith(before[:40]):", "if False:")], "test_resent_transcript_lines_collapse"),
     ("store.py", [('"type": fm.get("type") or defaults.get("type") or "reference"', '"type": fm.get("type") or "reference"')], "test_the_first_root_keeps_a_file_matched_twice"),
     ("store.py", [('"agent": defaults.get("agent", "")', '"agent": ""')], "test_the_first_root_keeps_a_file_matched_twice"),
-    ("store.py", [('DATE.findall(str(fm.get("date", ""))) or DATE.findall(str(fm.get("modified", "")))\n             or DATE.findall(rel.as_posix())[-1:]', 'DATE.findall(rel.as_posix())[-1:] or DATE.findall(str(fm.get("date", "")))')], "test_dates_and_the_since_filter"),
+    ("store.py", [('for key in ("date", "updated", "modified")]', 'for key in ("modified",)]')], "test_dates_and_the_since_filter"),
+    ("store.py", [('for key in ("date", "updated", "modified")]', 'for key in ("date", "modified")]')], "test_a_header_in_another_tool_s_words_is_understood"),
+    ("store.py", [('fm.get("description") or fm.get("summary", "")', 'fm.get("description", "")')], "test_a_header_in_another_tool_s_words_is_understood"),
+    ("store.py", [('"title": fm.get("title") or next(headings, "")', '"title": next(headings, "")')], "test_a_header_in_another_tool_s_words_is_understood"),
+    ("store.py", [('fm.setdefault(key.lower(), ", ".join(', 'fm.setdefault("unused", ", ".join(')], "test_a_header_in_another_tool_s_words_is_understood"),
+    ("index.py", [("{rec['description'] or rec['title']} {rec['tags']}", "{rec['description'] or rec['title']}")], "test_a_header_in_another_tool_s_words_is_understood"),
     # which folders are copied from
     ("store.py", [("if n == OWN or not ORIGIN.fullmatch(n))", "if False)")], "test_a_star_in_a_root_path_gives_one_origin_per_folder"),
     ("store.py", [('part.removeprefix(slug).removeprefix("Documents-")', '"same"')], "test_a_star_in_a_root_path_gives_one_origin_per_folder"),

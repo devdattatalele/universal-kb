@@ -128,24 +128,31 @@ def front(text):
             except ValueError:  # a quoted line that is not valid JSON: take it as written
                 value = value[1:-1]
         fm.setdefault(key.lower(), value)
+    for key, items in re.findall(r"^([A-Za-z_]+):[ \t]*\n((?:[ \t]+-[ \t]*\S.*(?:\n|$))+)", m.group(1), re.M):
+        fm.setdefault(key.lower(), ", ".join(re.findall(r"^[ \t]+-[ \t]*(\S.*)$", items, re.M)))  # a list, one per line
     return fm, m.group(0).rstrip("\n").count("\n") + 1
 
 
 def describe(origin, rel, file, defaults, text):
-    """What the index keeps about one file, and how many header lines to skip."""
+    """What the index keeps about one file, and how many header lines to skip.
+
+    Notes kept by other tools use other header words, so summary stands in for description,
+    and updated or created for date. A date in the file's path counts before created.
+    """
     fm, skip = front(text)
     stem = rel.with_suffix("").as_posix()
-    dates = (DATE.findall(str(fm.get("date", ""))) or DATE.findall(str(fm.get("modified", "")))
-             or DATE.findall(rel.as_posix())[-1:])
+    said = [DATE.findall(str(fm.get(key, "")))[:1] for key in ("date", "updated", "modified")]
+    dates = next((d for d in said + [DATE.findall(rel.as_posix())[-1:], DATE.findall(str(fm.get("created", "")))[:1]] if d), [])
     headings = (m.group(1).strip() for m in map(HEAD.match, text.split("\n")[skip:]) if m)
     return {
         "root": origin, "agent": defaults.get("agent", ""), "path": str(file), "stem": stem,
         "name": fm.get("name", stem),
-        "title": next(headings, ""),  # stands in for the description of a file that has no header
+        "title": fm.get("title") or next(headings, ""),  # stands in for a description that is missing
+        "tags": " ".join(re.findall(r"[\w-]+", str(fm.get("tags", "")))),
         "type": fm.get("type") or defaults.get("type") or "reference",
         "status": (fm.get("status") or defaults.get("status") or "live").lower(),
         "superseded_by": fm.get("superseded_by", ""),
-        "description": fm.get("description", ""), "source": fm.get("source", ""),
+        "description": fm.get("description") or fm.get("summary", ""), "source": fm.get("source", ""),
         "date": dates[0] if dates else datetime.date.fromtimestamp(file.stat().st_mtime).isoformat(),
     }, skip
 

@@ -214,6 +214,21 @@ class Recall(Store):
         self.assertIn("[r1](", (store.HOME / "index" / "notes-knowledge.md").read_text())
         self.assertIn(": Door report", (store.HOME / "index" / "notes-knowledge.md").read_text())
 
+    def test_a_header_in_another_tool_s_words_is_understood(self):
+        """Notes kept by another tool say title, summary, updated and tags. Read only in this project's own
+        words, they get no description, today's date, and tags that no search can find."""
+        (self.notes / "backups.md").write_text(
+            "---\ntitle: Backups\ntags: [operations, database]\nsummary: When a backup is taken\n"
+            "created: 2026-01-05\nupdated: 2026-02-01\n---\nBefore any schema change.\n")
+        (self.notes / "ports.md").write_text("---\ntitle: Ports in use\ntags:\n  - network\n  - staging\n---\nThe dashboard is on 3001.\n")
+        hit = search.search("operations")[0]
+        self.assertEqual((hit.name, hit.date), ("backups", "2026-02-01"))
+        self.assertEqual([h.name for h in search.search("staging network")], ["ports"])
+        tree.write()
+        lines = (store.HOME / "index" / "notes-knowledge.md").read_text()
+        self.assertIn(", 2026-02-01: When a backup is taken", lines)
+        self.assertIn(": Ports in use", lines)
+
     def test_one_file_cannot_fill_the_results(self):
         """A long file with many matching sections would push every other record out of the top results."""
         self.note("long", "\n".join(f"## Lock rule {i}\nthe lock rule, the lock rule" for i in range(6)))

@@ -63,7 +63,7 @@ def build():
                 resent_before += sum(len(line) for _, line in lines)
                 lines = store.squash(lines)
                 resent_after += sum(len(line) for _, line in lines)
-            title = f"{rec['name']} {rec['description'] or rec['title']}"
+            title = f"{rec['name']} {rec['description'] or rec['title']} {rec['tags']}"
             db.executemany("INSERT INTO sec VALUES (?,?,?,?,?)",
                            [(title, h, body, doc, n) for h, n, body in store.sections(lines)])
         # A [[link]] resolves inside its own origin, by record name or file name; _ and - are equal.
