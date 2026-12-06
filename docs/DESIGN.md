@@ -4,13 +4,25 @@ Why `ukb` is built the way it is. Each rule below came from a failure seen in an
 
 ## The rules
 
-1. **Text files are the truth.** The index is one SQLite file made from them. Delete it and nothing is lost.
-2. **A fact can be corrected in place.** When a record is replaced it stays on disk, and it stops coming back from search. A store that can only add keeps returning the old fact beside its fix.
-3. **Search returns the original words and where they are.** Every hit is a section of a file with `path:line`. Nothing is rewritten on the way in or on the way out, so every hit can be checked.
-4. **Search says when it found nothing strong.** A search that always returns its best five gives no sign that the store has no answer.
-5. **Raw sources are kept word for word.** Cleaning (dropping lines a live transcriber resent) happens in the index, never in the file.
-6. **The part an agent always loads is small and is generated.** One root file under the load limit, one file per group below it. It is written from each record's own description, so it cannot drift from the files.
-7. **No model, no server, no install beyond Python.** Each user's records stay on that user's machine. What is shared is this code and the record format.
+1. **One folder of plain text files is the truth, and `ukb` owns it.** Every agent's memory is copied into it. The index is one SQLite file made from it. Delete the index and nothing is lost.
+2. **Nothing is deleted.** A note that changes keeps its older version. A note that is removed where it came from is retired and kept.
+3. **Copies flow one way.** An agent keeps writing in its own folder. `ukb` never changes a source and never edits a copy.
+4. **A fact can be corrected, and the old one stops coming back.** A correction made at the source replaces the copy at the next sync, and retired or removed records leave search. A store that can only add keeps returning the old fact beside its fix.
+5. **Search returns the original words and where they are.** Every hit is a section of a file with `path:line`. Nothing is rewritten on the way in or on the way out, so every hit can be checked.
+6. **Search says when it found nothing strong.** A search that always returns its best five gives no sign that the store has no answer.
+7. **Raw sources are kept word for word.** Cleaning (dropping lines a live transcriber resent) happens in the index, never in a file.
+8. **The part an agent always loads is small and is generated.** One root file under the load limit, one file per group below it. It is written from each record's own description, so it cannot drift from the files.
+9. **No model, no server, no install beyond Python.** Each user's store stays on that user's machine. What is shared is this code and the record format.
+
+## Why a copy, and not the agents' own folders
+
+The first version read each agent's folder in place. Three things moved it to a copy.
+
+- **Access.** An agent that uses the store may not be allowed to read the other agents' folders. One folder is one permission, and every hit points inside it.
+- **Agents prune their memory.** In the backups of one project's memory folder over eleven weeks, 11 of 84 notes were removed from the live folder, and 5 of those are still linked from live notes.
+- **Keeping the past is cheap.** Replaying 22 backups of that folder as syncs took 0.8 s. It left 112 older versions of 58 records in 3.3 MB, beside 1.4 MB of current copies. In all 126 changes the newer text carried the newer file time, so a version can be dated by its file.
+
+What a rule should not do is choose between two different notes. Among 163 notes that agents wrote in 17 project folders, a similarity check on descriptions found 6 pairs, and 2 of them were different notes that only shared words. So versions of one note are settled by time, and doubles between agents are listed for an agent or the user to settle.
 
 ## Tiers
 
@@ -18,18 +30,18 @@ Memory services usually keep several kinds of memory: the raw turns, facts drawn
 
 | Kind of memory | In `ukb` | Who writes it |
 |---|---|---|
-| Raw turns and documents | `source` records, read in place | the tool that produced them |
+| Raw turns and documents | `source` records | the tool that produced them |
 | Facts | `project`, `reference`, `learning` records, one fact per file | the agent, in the session where it learned the fact |
 | User profile and standing rules | `user`, `feedback` records, shown in full in `INDEX.md` | the agent, when the user states or corrects something |
 | Session summaries | `session` records | the agent, at the end of a session |
 | Procedures | `procedure` records | the agent or the user |
 | Compiled pages | `page` records | the agent, quoting its sources |
 
-The difference from a service is who does the writing. A service runs a model on every turn to pull out facts. Here the agent that already holds the context writes the record, and the store checks its header, indexes it and lints it.
+The difference from a service is who does the writing. A service runs a model on every turn to pull out facts. Here the agent that already holds the context writes the record, and the store copies it, checks its header, indexes it and lints it.
 
 ## What was measured
 
-Two stores, both one user's real notes. The questions were written by the person who built the tool, knowing the notes, so read the scores as direction.
+Three stores, all one user's real notes. The questions were written by the person who built the tool, knowing the notes, so read the scores as direction. Stores A and B were measured while `ukb` still read each folder in place; the search engine is the same.
 
 **Store A**: 187 files (agent memory notes of 17 projects, and 8 call logs), 30 questions, 14 of them reworded so they share few words with the note.
 
@@ -61,8 +73,22 @@ Two stores, both one user's real notes. The questions were written by the person
 - The agent that read only the generated index named nothing for all 12 questions with no answer, and always named something for a question that had one. It read the root file and the nine group files, about 40 KB, and used about 94,000 tokens for the 47 questions. Its top five score is helped by small groups: there are six calls and it may name five records, so first place is the fairer number.
 - With retired records left in, 40 of 175 top five places held a retired record. With them left out, none did.
 - For the 12 questions with no answer, search said `weak match` or named a word that is in no file for 9. It also said so for 1 of the 29 questions it answered. On store A the same check flagged 8 of 12 and none of 24.
-- The five returned sections averaged 6,400 characters, against 77,000 for the whole right file.
-- Every mistake the tests name was put into the code one at a time (39 of them), and the test that names it failed each time.
+
+**Store C, the copied store**: 240 live records from 27 origins (the memory folders of 17 projects, live call logs, working notes and pages), with the history described above. 43 questions with an answer, 12 with none.
+
+| Retriever | Right record in the top five | In first place |
+|---|---|---|
+| Plain keyword count per file (grep) | 26 | 12 |
+| `ukb search` | 35 | 28 |
+| `ukb search --all` | 35 | 28 |
+
+- With `--all`, 6 of 215 top five places hold a note that was removed at its source. An older version of a live record is never searched: `ukb history` lists the versions.
+- Questions about a project other than the main one: 6 of 8.
+- For the 12 questions with no answer, search said so for 7. It also said so for 1 of the 35 it answered.
+- All 8 misses are reworded questions. On stores A and B every miss was a reworded question too.
+- The five returned sections averaged 6,300 characters, against 72,000 for the whole right file.
+- A search with nothing changed takes 0.09 s. A full sync and rebuild takes 0.3 s.
+- Every mistake the tests name was put into the code one at a time (56 of them), and the test that names it failed each time.
 
 ## Evidence from outside
 
@@ -76,8 +102,11 @@ Two stores, both one user's real notes. The questions were written by the person
 
 ## Limits
 
-- The weak match line is a warning, not a filter. Its threshold (0.5) was set on 47 questions over two stores.
-- Reworded questions are where keyword search misses: every miss on both stores, 6 on each, was a reworded question. The agent should search again in the words the note would use.
-- The index is rebuilt whole. That takes about 0.2 s for 190 files and 3.5 MB of text.
-- An edit that keeps a file's size and its time to the nanosecond is not noticed.
+- The weak match line is a warning, not a filter. Its threshold (0.5) was set on 47 questions over two stores. It catches a question far from the store's subjects and passes one that only shares words with it, so the text of a hit has to be read.
+- Reworded questions are where keyword search misses. The agent should search again in the words the note would use.
+- One version is kept per record per day. Two rewrites inside one day leave the later one.
+- A record written by `remember` and then edited by hand keeps no older version. Only copies do.
+- The profile tier is shown in full only while it fits the load limit. Across 17 projects it does not, and the root index falls back to one line per group. A profile belongs to one project.
+- The index is rebuilt whole. An edit that keeps a file's size and its time to the nanosecond is not noticed.
+- Copying raw logs doubles their size on disk.
 - Before a second agent is given the store, add a field that marks records that agent must not see.
