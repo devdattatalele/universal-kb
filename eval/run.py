@@ -42,7 +42,7 @@ def corpus(where):
 
 
 LIVE = corpus("status = 'live'")
-SIZE = {k: size for k, (_, size) in corpus("1").items()}
+SIZE = {k: size for k, (_, size) in LIVE.items()}
 
 
 def keyword_count(q):
