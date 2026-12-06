@@ -6,7 +6,7 @@ import sqlite3
 
 from . import store, sync
 
-VERSION = 2  # raise it when the tables change, so an old index is rebuilt
+VERSION = 3  # raise it when the tables change, so an old index is rebuilt
 SCHEMA = f"""
 CREATE TABLE doc(id INTEGER PRIMARY KEY, root, agent, path UNIQUE, stem, name, title, type, status, superseded_by,
                  description, source, date, bytes, mtime, sha);
@@ -53,8 +53,8 @@ def build():
                  rec["status"], rec["superseded_by"], rec["description"], rec["source"], rec["date"], len(raw),
                  file.stat().st_mtime_ns, hashlib.sha1(raw).hexdigest()),
             ).lastrowid
-            if not (is_current or removed) or file.name == store.HAND_INDEX:
-                continue  # an older version of a record is listed by `ukb history`, not searched
+            if not (is_current or removed) or rec["type"] == "index":
+                continue  # an older version is listed by `ukb history`, and a hand kept index is linted: neither is searched
             if is_current:
                 db.executemany("INSERT INTO link VALUES (?,?,NULL)",
                                [(doc, t.strip()) for t in set(LINK.findall(text))])

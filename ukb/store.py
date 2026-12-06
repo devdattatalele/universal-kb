@@ -29,7 +29,7 @@ TIERS = {  # tier: the record types in it
 TYPES = {t: tier for tier, types in TIERS.items() for t in types}
 STATUSES = ("live", "superseded", "removed", "expired")  # removed: the note is gone from the folder it came from
 OWN = "own"               # the origin of records written by `ukb remember`
-HAND_INDEX = "MEMORY.md"  # an index kept by hand (Claude Code's): linted, never searched
+HAND_INDEX = "MEMORY.md"  # an index kept by hand: linted, never searched. A root can name its own with index = "..."
 CHUNK = 1500              # characters; a longer section is cut at a line end
 
 HEAD = re.compile(r"#{1,6}\s+(.*)")
@@ -48,6 +48,7 @@ STARTER = """\
 # glob = "**/*.md"          # the default
 # agent = "my-agent"        # who writes there
 # type = "reference"        # for files that have no header block
+# index = "index.md"        # the file in this folder that lists the others by hand (MEMORY.md when left out)
 # status = "superseded"     # an old copy: kept, and left out of search unless asked for
 """
 
@@ -72,7 +73,7 @@ def roots():
         for r in tomllib.loads(config.read_text()).get("root", []):
             if "path" not in r:
                 raise ValueError("ukb.toml: every root needs a path")
-            defaults = {k: r[k] for k in ("type", "status", "agent") if k in r}
+            defaults = {k: r[k] for k in ("type", "status", "agent", "index") if k in r}
             if defaults.get("type", "reference") not in TYPES or defaults.get("status", "live") not in STATUSES:
                 raise ValueError(f"ukb.toml: {defaults} is not a known type or status")
             pattern = os.path.expanduser(r["path"])
@@ -149,7 +150,8 @@ def describe(origin, rel, file, defaults, text):
         "name": fm.get("name", stem),
         "title": fm.get("title") or next(headings, ""),  # stands in for a description that is missing
         "tags": " ".join(re.findall(r"[\w-]+", str(fm.get("tags", "")))),
-        "type": fm.get("type") or defaults.get("type") or "reference",
+        "type": ("index" if rel.name == defaults.get("index", HAND_INDEX)
+                 else fm.get("type") or defaults.get("type") or "reference"),
         "status": (fm.get("status") or defaults.get("status") or "live").lower(),
         "superseded_by": fm.get("superseded_by", ""),
         "description": fm.get("description") or fm.get("summary", ""), "source": fm.get("source", ""),

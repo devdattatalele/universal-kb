@@ -305,6 +305,19 @@ class Recall(Store):
         self.assertEqual((hit.body.strip(), hit.line), ("[0:02] me: The plan. It is a weekly plan.", 2))
         self.assertEqual(((self.notes / "call.md").read_text(), Path(hit.path).read_text()), (log, log))
 
+    def test_a_root_can_name_its_own_index_file(self):
+        """A wiki's index page lists every other page. Searched, it comes back for almost any question in place of the page."""
+        wiki = self.base / "wiki"
+        self.note("uploads", "A failed upload is retried three times.", folder=wiki)
+        (wiki / "index.md").write_text("# Index\n- [Uploads](uploads.md): how failed uploads are retried\n- [Old](gone.md): dropped\n")
+        self.roots('[[root]]\nname = "wiki"\npath = "{base}/wiki"\nindex = "index.md"\n')
+        self.assertEqual([h.name for h in search.search("failed uploads retried")], ["uploads"])
+        out = []
+        self.assertEqual(lint.lint(out.append), 1)
+        self.assertIn("wiki: the index points at a file that is gone: gone.md", "\n".join(out))
+        tree.write()
+        self.assertNotIn("[index](", (store.HOME / "index" / "wiki-knowledge.md").read_text())
+
     def test_links_resolve_inside_one_origin(self):
         """A link must not resolve to a note of the same name in another project, and a nested list is not a link."""
         self.note("a_note", "see [[b-note]] and [[missing]] and [[b-note|the other]]; data [[1, 2], [3]]")

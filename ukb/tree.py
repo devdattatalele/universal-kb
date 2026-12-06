@@ -16,9 +16,7 @@ def write():
     """Write INDEX.md and index/<group>.md from the live records. Returns (root file, lines, bytes, groups)."""
     rows = index.connect().execute(
         """SELECT root, type, name, date, path, CASE WHEN description = '' THEN title ELSE description END FROM doc
-           WHERE status = 'live' AND path NOT LIKE ? ORDER BY root, name""",
-        ("%/" + store.HAND_INDEX,),
-    ).fetchall()
+           WHERE status = 'live' AND type != 'index' ORDER BY root, name""").fetchall()
     groups = {}  # (root, tier) -> [(date, line)]
     for root, type, name, date, path, description in rows:
         text = " ".join(description.split())

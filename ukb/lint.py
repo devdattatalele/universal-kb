@@ -9,7 +9,6 @@ def lint(out=print):
     """Print what needs fixing and return the number of problems. The notes at the end are not counted."""
     db = index.connect()
     rows = lambda sql, *args: db.execute(sql, args).fetchall()
-    hand = "%/" + store.HAND_INDEX
     problems = 0
 
     def report(title, found, counted=True):
@@ -23,16 +22,16 @@ def lint(out=print):
            [f"{origin}: nothing at {folder}" for origin, folder, *_ in store.roots() if not folder.is_dir()])
 
     found = []
-    for root, path in rows("SELECT root, path FROM doc WHERE path LIKE ? AND status = 'live' ORDER BY 1", hand):
+    for root, path in rows("SELECT root, path FROM doc WHERE type = 'index' AND status = 'live' ORDER BY 1"):
         folder, text = Path(path).parent, Path(path).read_text(errors="replace")
         used = max(text.count("\n") / tree.CAP_LINES, len(text.encode()) / tree.CAP_BYTES)
         if used > 1:
             found.append(f"{root}: the index is {used:.0%} of the size that gets loaded; the rest is cut")
-        notes = {p.name for p in folder.glob("*.md")} - {store.HAND_INDEX}
+        notes = {p.name for p in folder.glob("*.md")} - {Path(path).name}
         found += [f"{root}: the index points at a file that is gone: {name}"
                   for name in sorted(set(re.findall(r"\]\(([^)]+\.md)\)", text)) - notes)]
         found += [f"{root}: a record is not in the index: {name}" for name in sorted(notes) if name not in text]
-    report(f"HAND KEPT INDEXES ({store.HAND_INDEX})", found)
+    report("HAND KEPT INDEXES", found)
 
     report("DEAD [[LINKS]] (no live record with that name in the same origin)", [
         f"{root}: [[{target}]] in {stems}" + (f" (the record was {status}; a copy is kept)" if status else "")
@@ -54,7 +53,7 @@ def lint(out=print):
                                            GROUP BY root, name HAVING count(*) > 1""")]
     report("HEADERS", found)
 
-    curated = f"status = 'live' AND type != 'source' AND path NOT LIKE '{hand}'"
+    curated = "status = 'live' AND type NOT IN ('source', 'index')"
     for title, field in (("NO DESCRIPTION", "description"), ("NO SOURCE", "source")):
         found = []
         for root, missing, total, names in rows(
@@ -70,7 +69,7 @@ def lint(out=print):
     marks = ",".join("?" * len(store.TYPES))
     own = {}  # notes kept another way use their own type words: they are searched and filtered like any other
     for root, type, n in rows(f"""SELECT root, type, count(*) FROM doc WHERE status = 'live'
-                                  AND type NOT IN ({marks}) GROUP BY 1, 2 ORDER BY 1, 2""", *store.TYPES):
+                                  AND type NOT IN ({marks}, 'index') GROUP BY 1, 2 ORDER BY 1, 2""", *store.TYPES):
         own.setdefault(root, []).append(f"{type} {n}")
     report("NOTE, TYPE WORDS OUTSIDE THE BUILT IN ONES (they count as knowledge in the index)",
            [f"{root}: {', '.join(types)}" for root, types in own.items()], counted=False)

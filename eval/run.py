@@ -37,7 +37,7 @@ def key(root, stem):
 
 
 def corpus(where):
-    rows = DB.execute(f"SELECT root, stem, path, bytes FROM doc WHERE path NOT LIKE '%/{store.HAND_INDEX}' AND {where}")
+    rows = DB.execute(f"SELECT root, stem, path, bytes FROM doc WHERE type != 'index' AND {where}")
     return {key(r, s): (Path(p).read_text(errors="replace").lower(), size) for r, s, p, size in rows}
 
 
